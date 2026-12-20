@@ -1,8 +1,8 @@
 """
-03_features.py — Stage 3 — Colour features.
+03_features.py — Stage 3 — Image features: colour, position, texture.
 
 Loads data/02_paintings_clean.csv and the images (data/01_images/<objectID>.jpg),
-turns each painting into one row of colour numbers, saves data/03_features.csv.
+turns each painting into one row of numbers, saves data/03_features.csv.
 
 For each painting:
   1. open the image, shrink it so the longest side is SIZE px (helpers.py) (colours barely
@@ -17,6 +17,13 @@ For each painting:
        C. basic colours  share of pixels named with each of 11 basic colour terms,
                          by simple rules on lightness, chroma and hue (see basic_colour)
        D. colourfulness  Hasler & Suesstrunk (2003), one number
+     and two groups that describe WHERE the colours are and HOW they are painted:
+       E. position (pos_)  mean L, a, b of the top, middle and bottom thirds;
+                           centre minus edges, for L and b
+       F. texture (tex_)   gradient of lightness (sharp transitions), share of
+                           edge pixels, fine detail left after a 3x3 blur, mean
+                           lightness spread inside 8x8 blocks, share of flat blocks
+     Step 4 compares A-D alone with A-D + E, + F and + E + F.
 
 Run:   python3 code/03_features.py      (from the repository root)
 
@@ -31,6 +38,9 @@ from helpers import CLEAN, FEATURES, IMAGES, load_image, set_seed
 GREY_S = 0.15       # saturation below this = near-grey (no reliable hue)
 DARK_V = 0.15       # value below this = near-black (no reliable hue)
 N_HUE = 12          # hue slices of 360 / 12 = 30 degrees
+EDGE = 10           # Lab lightness change per pixel above this = an edge pixel
+BLOCK = 8           # px: side of the blocks for local texture
+FLAT = 2            # lightness std below this inside a block = a flat block
 
 # The 11 basic colour terms (Berlin & Kay 1969), and the rules that name a pixel.
 BASIC = ["black", "white", "grey", "red", "orange", "yellow",
@@ -45,8 +55,8 @@ HUE_NAMES = [(0, "red"), (15, "orange"), (45, "yellow"), (70, "green"),
 
 
 def load_pixels(path):
-    """Open, shrink and trim one image; return its pixels as an (n, 3) array in [0, 1]."""
-    return np.asarray(load_image(path), dtype=float).reshape(-1, 3) / 255
+    """Open, shrink and trim one image; return its pixels as an (h, w, 3) array in [0, 1]."""
+    return np.asarray(load_image(path), dtype=float) / 255
 
 
 def rgb_to_lab(rgb):
@@ -111,6 +121,46 @@ def colour_features(rgb):
     return feat
 
 
+def position_features(lab):
+    """E. Where the light, red and warm areas are. lab: (h, w, 3) array."""
+    h, w, _ = lab.shape
+    feat = {}
+    thirds = {"top": lab[: h // 3], "middle": lab[h // 3: 2 * h // 3], "bottom": lab[2 * h // 3:]}
+    for part, region in thirds.items():
+        for k, channel in enumerate("Lab"):
+            feat[f"pos_{part}_{channel}"] = region[..., k].mean()
+    centre = np.zeros((h, w), dtype=bool)
+    centre[h // 4: 3 * h // 4, w // 4: 3 * w // 4] = True
+    for k, channel in [(0, "L"), (2, "b")]:
+        feat[f"pos_centre_minus_edge_{channel}"] = (lab[..., k][centre].mean()
+                                                    - lab[..., k][~centre].mean())
+    return feat
+
+
+def texture_features(L):
+    """F. How the paint surface looks in the photo. L: (h, w) lightness array."""
+    gy, gx = np.gradient(L)
+    grad = np.hypot(gx, gy)
+    # 3x3 box blur by averaging the 9 shifted copies (borders: inner pixels only)
+    blur = sum(L[1 + dy: L.shape[0] - 1 + dy, 1 + dx: L.shape[1] - 1 + dx]
+               for dy in (-1, 0, 1) for dx in (-1, 0, 1)) / 9
+    fine = L[1:-1, 1:-1] - blur
+    hb, wb = L.shape[0] // BLOCK * BLOCK, L.shape[1] // BLOCK * BLOCK
+    blocks = L[:hb, :wb].reshape(hb // BLOCK, BLOCK, wb // BLOCK, BLOCK).std(axis=(1, 3))
+    return {"tex_gradient": grad.mean(), "tex_edges": (grad > EDGE).mean(),
+            "tex_fine_detail": fine.std(), "tex_block_std": blocks.mean(),
+            "tex_flat_blocks": (blocks < FLAT).mean()}
+
+
+def image_features(rgb):
+    """All features of one painting. rgb: (h, w, 3) array in [0, 1]."""
+    h, w, _ = rgb.shape
+    flat = rgb.reshape(-1, 3)
+    lab = rgb_to_lab(flat).reshape(h, w, 3)
+    return {**colour_features(flat), **position_features(lab),
+            **texture_features(lab[..., 0])}
+
+
 def main():
     set_seed()
     paintings = pd.read_csv(CLEAN)
@@ -120,7 +170,7 @@ def main():
         if not path.exists():
             missing += 1
             continue
-        rows.append({"objectID": oid, **colour_features(load_pixels(path))})
+        rows.append({"objectID": oid, **image_features(load_pixels(path))})
         if n % 500 == 0:
             print(f"  {n}/{len(paintings)}", flush=True)
     table = pd.DataFrame(rows)

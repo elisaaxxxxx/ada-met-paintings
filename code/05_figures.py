@@ -8,7 +8,8 @@ Makes every figure in the paper from the outputs of steps 2–4; saves them in f
   fig3_model_comparison.png   cross-validation error of each model and check
   fig4_predicted_vs_true.png  predicted vs true year, test paintings
   fig5_error_by_century.png   test error by century, model vs baseline
-  fig6_importance.png         permutation importance of the features
+  fig6_importance.png         permutation importance of the colour features
+  fig7_importance_all.png     permutation importance, colour + position + texture model
 
 Run:   python3 code/05_figures.py      (from the repository root)
 
@@ -21,11 +22,13 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 
-from helpers import (CLEAN, CV_SCORES, FEATURES, FIGURES, IMAGES, IMPORTANCE,
+import shutil
+
+from helpers import (CLEAN, CV_SCORES, DATA, FEATURES, FIGURES, IMAGES, IMPORTANCE,
                      PREDICTIONS, load_image, set_seed)
 
 # Colours: reference data-viz palette (light mode).
-BLUE, ORANGE = "#257de0", "#f47230"
+BLUE, ORANGE, AQUA = "#257de0", "#f47230", "#00b894"
 GREY = "#9c9c9c"                      # baseline / reference marks
 TEXT, TEXT_2, GRID = "#191919", "#666666", "#e6e6e6"
 
@@ -36,6 +39,9 @@ BASIC_COLOURS = {"black": "#000000", "white": "#ffffff", "grey": "#808080",
                  "pink": "#f2a0b8", "brown": "#7a4a1e"}
 
 EXAMPLES = [436899, 436675, 45076, 11225]   # Lippi, de Hooch, Kenzan, Inness
+# The 4 example images are committed (small, CC0), so this step runs without
+# downloading the 944 MB of images; copied from data/01_images/ if missing.
+EXAMPLES_DIR = DATA / "examples"
 
 # Readable names for the features.
 LABELS = {"L_mean": "lightness (mean)", "L_std": "lightness (spread)",
@@ -46,6 +52,14 @@ LABELS = {"L_mean": "lightness (mean)", "L_std": "lightness (spread)",
           "hue_grey": "hue: colourless pixels"}
 LABELS.update({f"basic_{c}": f"share of {c}" for c in BASIC_COLOURS})
 LABELS.update({f"hue_{d:03d}": f"hue {d}–{d + 30}°" for d in range(0, 360, 30)})
+CHANNEL = {"L": "lightness", "a": "redness", "b": "warmth"}
+LABELS.update({f"pos_{part}_{c}": f"{part} third: {name}"
+               for part in ("top", "middle", "bottom") for c, name in CHANNEL.items()})
+LABELS.update({"pos_centre_minus_edge_L": "centre minus edges: lightness",
+               "pos_centre_minus_edge_b": "centre minus edges: warmth",
+               "tex_gradient": "texture: mean gradient", "tex_edges": "texture: share of edges",
+               "tex_fine_detail": "texture: fine detail", "tex_block_std": "texture: block spread",
+               "tex_flat_blocks": "texture: share of flat blocks"})
 
 plt.rcParams.update({
     "font.size": 9, "axes.titlesize": 10, "axes.labelsize": 9,
@@ -70,7 +84,7 @@ def fig_examples(feats, meta):
     names = list(BASIC_COLOURS)
     for r, oid in enumerate(EXAMPLES):
         m, f = meta.loc[oid], feats.loc[oid]
-        ax[r, 0].imshow(load_image(IMAGES / f"{oid}.jpg"))
+        ax[r, 0].imshow(load_image(EXAMPLES_DIR / f"{oid}.jpg"))
         ax[r, 0].axis("off")
         ax[r, 0].set_title(f"{str(m['title']).split('|')[-1]}\n{m['artist']}, c. {m['dateMid']:.0f}",
                            fontsize=8.5)
@@ -119,8 +133,13 @@ def fig_model_comparison(cv):
         ("Colour · gradient boosting", "main", "colour", "gradient boosting"),
         ("Department only", "department", "department only", None),
         ("Colour + department", "department", "colour + department", None),
+        ("Colour + position", "feature sets", "colour + position", None),
+        ("Colour + texture", "feature sets", "colour + texture", None),
+        ("Colour + position + texture", "feature sets", "colour + position + texture", None),
         ("European only · baseline", "European Paintings only", "colour", "baseline (median year)"),
         ("European only · colour", "European Paintings only", "colour", None),
+        ("European only · colour + pos. + tex.", "European Paintings only",
+         "colour + position + texture", None),
     ]
     labels, mae, colours = [], [], []
     for label, check, features, model in rows:
@@ -129,8 +148,8 @@ def fig_model_comparison(cv):
         labels.append(label)
         mae.append(sel["MAE_years"].iloc[0])
         colours.append(GREY if "aseline" in label or label == "Department only" else BLUE)
-    y = np.arange(len(rows)) + np.repeat([0, 0.6, 1.2], [4, 2, 2])   # gaps between groups
-    fig, ax = plt.subplots(figsize=(7, 3.6))
+    y = np.arange(len(rows)) + np.repeat([0, 0.6, 1.2, 1.8], [4, 2, 3, 3])  # gaps between groups
+    fig, ax = plt.subplots(figsize=(7, 5))
     ax.barh(y, mae, height=0.65, color=colours)
     for yi, v in zip(y, mae):
         ax.text(v + 2, yi, f"{v:.0f}", va="center", fontsize=8, color=TEXT)
@@ -192,14 +211,38 @@ def fig_importance(imp, top=15):
     ax.grid(axis="y", visible=False)
     ax.tick_params(axis="y", length=0)
     ax.set_xlabel("increase in mean error when the feature is shuffled (years)")
-    ax.set_title(f"Feature importance, top {top} of {len(LABELS)} (test set)", loc="left")
+    ax.set_title(f"Feature importance, colour model, top {top} (test set)", loc="left")
     fig.tight_layout()
     save(fig, "fig6_importance.png")
+
+
+def fig_importance_all(imp, top=15):
+    imp = imp.head(top).iloc[::-1]
+    group = imp["feature"].str.extract(r"^(pos|tex)_")[0].map(
+        {"pos": "position", "tex": "texture"}).fillna("colour")
+    colours = group.map({"colour": BLUE, "position": ORANGE, "texture": AQUA})
+    fig, ax = plt.subplots(figsize=(6.5, 4.5))
+    ax.barh([LABELS[f] for f in imp["feature"]], imp["MAE_increase_years"], height=0.65,
+            color=colours, xerr=imp["std"], error_kw={"ecolor": TEXT_2, "elinewidth": 0.8})
+    for name, c in [("colour", BLUE), ("position", ORANGE), ("texture", AQUA)]:
+        ax.bar(0, 0, color=c, label=name)          # legend entries only
+    ax.legend(loc="lower right")
+    ax.grid(axis="y", visible=False)
+    ax.tick_params(axis="y", length=0)
+    ax.set_xlabel("increase in mean error when the feature is shuffled (years)")
+    ax.set_title(f"Feature importance, colour + position + texture model, top {top} (test set)",
+                 loc="left")
+    fig.tight_layout()
+    save(fig, "fig7_importance_all.png")
 
 
 def main():
     set_seed()
     FIGURES.mkdir(exist_ok=True)
+    EXAMPLES_DIR.mkdir(exist_ok=True)
+    for oid in EXAMPLES:
+        if not (EXAMPLES_DIR / f"{oid}.jpg").exists():
+            shutil.copy(IMAGES / f"{oid}.jpg", EXAMPLES_DIR / f"{oid}.jpg")
     feats = pd.read_csv(FEATURES).set_index("objectID")
     meta = pd.read_csv(CLEAN).set_index("objectID")
     data = feats.join(meta[["dateMid", "century"]], how="inner")
@@ -212,7 +255,9 @@ def main():
     fig_model_comparison(pd.read_csv(CV_SCORES))
     fig_predicted_vs_true(pred)
     fig_error_by_century(pred, train_median)
-    fig_importance(pd.read_csv(IMPORTANCE))
+    imp = pd.read_csv(IMPORTANCE)
+    fig_importance(imp[imp["features"] == "colour"])
+    fig_importance_all(imp[imp["features"] == "colour + position + texture"])
 
 
 if __name__ == "__main__":
