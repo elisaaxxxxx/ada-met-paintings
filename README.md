@@ -2,7 +2,7 @@
 
 Advanced Data Analytics, HEC Lausanne, autumn 2026 — Elisa Querry
 
-<!-- TODO: two sentences on what the project does and what it finds. -->
+This project turns 6,387 public-domain paintings of the Metropolitan Museum of Art (dated 1000–1950) into colour, position and texture features, and asks machine-learning models to predict the year each was painted, testing on artists the model has never seen. Colour alone cuts the average error from 139 years (always guessing the median year) to 111 years, and adding texture brings it to 102; part of the signal reflects which collection a painting comes from, but colour still helps within European paintings alone.
 
 ## Install
 
@@ -29,7 +29,7 @@ The steps, if you want to run them one by one (in this order):
 |---|---|---|---|
 | 1 | `python3 code/01_get_data.py --images` | `data/01_paintings_metadata.csv`, `data/01_images/` | ~2–3 h (the Met API allows ~1 request/s) |
 | 2 | `python3 code/02_clean.py` | `data/02_paintings_clean.csv` | < 1 min |
-| 3 | `python3 code/03_features.py` (needs the images of step 1) | `data/03_features.csv` | ~1 min |
+| 3 | `python3 code/03_features.py` (needs the images of step 1) | `data/03_features.csv` | ~1 min (if the images are on a cloud-synced folder that offloads files, e.g. iCloud Desktop, much longer) |
 | 4 | `python3 code/04_model.py` | `data/04_cv_scores.csv`, `data/04_test_score.csv`, `data/04_test_predictions.csv`, `data/04_importance.csv` | < 1 min |
 | 5 | `python3 code/05_figures.py` | `figures/` (7 figures) | < 10 s |
 
