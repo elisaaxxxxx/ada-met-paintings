@@ -1,0 +1,717 @@
+% paper.tex — Can the colours of a painting predict when it was painted?
+% SIAM article style (Requirement 4.4). Overleaf: open the SIAM template, replace its
+% main .tex file with this one, and upload the folder figures/ (PNG figures and the
+% tab_*.tex tables written by code/05_figures.py) next to it.
+% If the template's class file has another name (e.g. siamart250211), change the
+% \documentclass line to that name; nothing else depends on it.
+% Drafted with Claude (Anthropic) from the repository's results; see Appendix A.
+\documentclass[final,onefignum,onetabnum]{siamart220329}
+
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{amsmath,amssymb}
+\usepackage{url}
+\graphicspath{{figures/}{../figures/}}
+% Tables are written by code/05_figures.py into figures/ (Requirement 4.11).
+\newcommand{\inputtable}[1]{\IfFileExists{figures/#1.tex}{\input{figures/#1}}{\input{../figures/#1}}}
+
+\headers{Dating paintings by their colours}{E. Querry}
+
+\title{Can the colours of a painting predict when it was painted?\\
+Evidence from 5{,}615 paintings of the Metropolitan Museum of Art}
+
+\author{Elisa Querry\thanks{Advanced Data Analytics, HEC Lausanne, University of Lausanne,
+  autumn 2026. Code, data and instructions:
+  \url{https://github.com/elisaaxxxxx/ada-met-paintings}.}}
+
+\begin{document}
+\maketitle
+
+% ---------------------------------------------------------------------------
+% 1. Abstract
+% ---------------------------------------------------------------------------
+\begin{abstract}
+Painters' palettes changed over the centuries, with the pigments they could buy, the
+grounds they painted on and the taste of their time. This paper asks whether the colours of
+a painting, measured on a museum photograph, are enough to predict when it was painted.
+From the Open Access collection of the Metropolitan Museum of Art I build a data set of
+5{,}615 dated paintings (1000--1943), describe each photograph by 34 colour features, 11
+features of where the colours sit and 5 features of texture, and predict the year with
+ridge regression, random forests and gradient boosting. Every evaluation keeps all the
+works of an artist on the same side of the split, so the models are scored on artists they
+have never seen. Colour alone reduces the mean absolute error on held-out paintings from
+138 years (always predicting the median year) to 119 years; adding texture brings it to
+115 years. A model trained on shuffled years does much worse (157 years), so the signal is
+real, and it survives a control for the museum department and a test within European
+paintings alone. It is, however, mainly a contrast between paintings made before and after
+about 1600: within the last three centuries the models barely rank paintings, and their
+predictions shrink strongly towards the seventeenth and eighteenth centuries. Removing 860
+photographs that do not show a painting's colours (black-and-white photos and objects on a
+studio background) was necessary: kept in, they let the model learn how the museum
+photographed its collection instead of how artists painted.
+\end{abstract}
+
+\begin{keywords}
+art history, colour, image features, gradient boosting, grouped cross-validation,
+Metropolitan Museum of Art
+\end{keywords}
+
+% ---------------------------------------------------------------------------
+% 2. Introduction
+% ---------------------------------------------------------------------------
+\section{Introduction}
+\label{sec:intro}
+
+Anyone who walks through a museum in chronological order notices that the colours change:
+gold grounds and saturated reds in the medieval rooms, dark backgrounds lit by a single
+source in the seventeenth century, lighter and cooler canvases towards 1900. Some of these
+changes have material causes, such as the pigments available to painters, the supports
+they used and the way varnish ages; others are matters of taste and style. If colour
+changes systematically with time, it should be possible to estimate the date of a painting
+from its colours alone.
+
+This paper tests that idea with the methods of the course. I turn museum photographs into
+numbers that describe their colours, and ask supervised regression models to predict the
+year each painting was made. The interest is twofold. For a museum or an auction house, a
+rough date from an image is a useful first guess for an uncatalogued work. For the
+question itself, the way a model succeeds and fails says which colour changes are large
+and regular enough to be learned, and which periods colour cannot tell apart.
+
+The data come from the Metropolitan Museum of Art (the Met), whose Open Access collection
+releases images of public-domain works under a Creative Commons Zero licence. The project
+therefore had to build its own data set: download the metadata and the images through the
+museum's interface, decide which objects count as paintings with a usable date, and check
+that each photograph really shows a painting's colours. That last check changed the
+conclusions, and is reported in \cref{sec:data}.
+
+The paper makes four contributions:
+\begin{enumerate}
+\item a reproducible data set of 5{,}615 dated Met paintings with 50 image features each,
+built by code from the museum's public interface;
+\item a comparison of a linear and two tree-based models, evaluated on artists the models
+have never seen;
+\item robustness checks that separate the colour signal from the museum department and
+from artefacts of photography;
+\item a diagnosis of where the models fail, which shows that colour separates early from
+later paintings but hardly dates paintings within the last three centuries.
+\end{enumerate}
+
+\Cref{sec:question} states the research question and reviews related work.
+\Cref{sec:method} describes the features, the models and the evaluation, \cref{sec:data}
+the data and how they were cleaned, and \cref{sec:implementation} the code. \Cref{sec:results}
+reports the results and \cref{sec:conclusion} concludes.
+
+% ---------------------------------------------------------------------------
+% 3. Research question and literature
+% ---------------------------------------------------------------------------
+\section{The research question and the relevant literature}
+\label{sec:question}
+
+\paragraph{Research question}
+\emph{Do colour features computed from museum photographs predict the year a painting was
+made, for artists not seen in training, and how much of that signal remains once the museum
+department and artefacts of photography are accounted for?}
+
+The question is broken into four hypotheses, each tested in \cref{sec:results}:
+\begin{description}
+\item[H1] Colour features predict the date better than a constant guess.
+\item[H2] The relation between colour and date is non-linear, so tree-based models
+outperform a linear model.
+\item[H3] The signal is not only a proxy for the department that holds the painting
+(European oil paintings and Asian ink paintings differ in colour and in date).
+\item[H4] Where the colours sit in the picture, and the texture of the surface, add
+information beyond the colour distribution.
+\end{description}
+A negative answer to any of them is a valid result; the hypotheses were stated before the
+final models were run.
+
+\paragraph{Computational studies of art and time}
+Quantitative studies of large collections of digitised paintings have shown that
+image statistics change over the history of art. Kim, Son and Jeong~\cite{kim2014}
+analysed a large corpus of Western paintings and reported long-run trends in the use of
+colour and in the roughness of the image. Lee et al.~\cite{lee2020} used an
+information-theoretic measure of how landscape paintings are partitioned to trace changes
+in composition across centuries. These studies describe trends; this paper turns the
+same kind of measurement into a prediction problem with an honest out-of-sample test.
+
+\paragraph{Style and period recognition}
+A second line of work classifies paintings by artist, school or style. Shamir et
+al.~\cite{shamir2010} recognised painters and schools of art from a large set of low-level
+image descriptors; Saleh and Elgammal~\cite{saleh2016} classified style, genre and artist
+on a large data set of fine-art images by learning a metric over visual features; Karayev et
+al.~\cite{karayev2014} recognised visual style with features learned by neural networks.
+Elgammal et al.~\cite{elgammal2018} found that networks trained to recognise style order
+paintings in a way that follows their chronology. These works use rich, often learned,
+features and predict categories. This paper deliberately restricts itself to
+interpretable colour features and predicts a continuous date, so that the result answers a
+narrower question: what colour alone can say.
+
+\paragraph{Measuring colour}
+The features rest on standard colour science. Pixels are converted to CIELAB~\cite{cie2004},
+a space designed so that equal distances correspond roughly to equal perceived
+differences, with axes for lightness ($L^*$), green--red ($a^*$) and blue--yellow ($b^*$).
+Pixels are also named with the eleven basic colour terms identified by Berlin and
+Kay~\cite{berlin1969}, and the overall vividness of an image is measured with the
+colourfulness index of Hasler and S\"usstrunk~\cite{hasler2003}.
+
+\paragraph{Evaluation with grouped data}
+Paintings by the same artist resemble each other. If works of one artist appear in both the
+training and the test data, a model can score well by recognising the artist rather than
+the period, a form of leakage~\cite{kaufman2012}. Cross-validation that keeps groups intact
+is the standard remedy for data with such structure~\cite{roberts2017}, and it is used for
+every score in this paper.
+
+% ---------------------------------------------------------------------------
+% 4. Methodology
+% ---------------------------------------------------------------------------
+\section{The methodology applied}
+\label{sec:method}
+
+\subsection{Target}
+The Met records each painting's date as a range, from \texttt{objectBeginDate} to
+\texttt{objectEndDate}. The target is the midpoint of that range, in years. Only paintings
+whose range is at most 50 years wide are used (\cref{sec:data}), so the midpoint is a
+reasonable point estimate.
+
+\subsection{Image features}
+Each photograph is shrunk so that its longest side is 256 pixels, and 5\% of the width and
+height is cut from every edge to remove frames, mounts and background. The remaining pixels
+are converted from sRGB to CIELAB (D65 white point) and to HSV. Fifty features are computed
+in six groups.
+
+\begin{description}
+\item[A. Global colour statistics (9)] mean and standard deviation of $L^*$, $a^*$, $b^*$
+and of HSV saturation, and the contrast, defined as the difference between the 95th and the
+5th percentile of $L^*$.
+\item[B. Hue histogram (13)] the share of pixels in each of twelve hue slices of
+$30^\circ$, and the share of near-grey pixels (saturation below 0.15 or value below 0.15),
+whose hue is not reliable. Hue is circular, so it is never averaged.
+\item[C. Basic colours (11)] the share of pixels named black, white, grey, red, orange,
+yellow, green, blue, purple, pink or brown. A pixel darker than $L^*=20$ is black; a pixel
+with chroma $C^* = \sqrt{a^{*2}+b^{*2}} < 10$ is grey, or white if $L^* > 85$; other pixels
+are named by their hue, with dark reds, oranges and yellows ($L^*<45$) called brown and
+light reds ($L^*>65$) pink.
+\item[D. Colourfulness (1)] with $rg = R-G$ and $yb = \tfrac12(R+G) - B$ on 0--255 values,
+\[
+  M = \sqrt{\sigma_{rg}^2 + \sigma_{yb}^2} + 0.3\,\sqrt{\mu_{rg}^2 + \mu_{yb}^2},
+\]
+following Hasler and S\"usstrunk~\cite{hasler2003}.
+\item[E. Position (11)] mean $L^*$, $a^*$ and $b^*$ of the top, middle and bottom thirds of
+the image, and the difference between the centre (the middle half in each direction) and
+the rest, for $L^*$ and $b^*$.
+\item[F. Texture (5)] computed on the lightness image: the mean gradient magnitude, the
+share of pixels whose gradient exceeds 10 units per pixel, the standard deviation of the
+fine detail left after a $3\times3$ box blur, the mean standard deviation within
+$8\times8$ blocks, and the share of blocks whose standard deviation is below 2.
+\end{description}
+
+Groups A--D describe the colours themselves and answer the research question. Groups E and F
+test hypothesis H4.
+
+\subsection{Models}
+Four regressors of increasing flexibility are compared.
+\begin{itemize}
+\item \emph{Baseline}: always predict the median year of the training paintings. It uses no
+image information, and every model must beat it.
+\item \emph{Ridge regression}~\cite{hoerl1970}: a linear model with an $\ell_2$ penalty on
+standardised features. The penalty is chosen among 13 values from $10^{-3}$ to $10^{3}$ by
+leave-one-out cross-validation within the training data.
+\item \emph{Random forest}~\cite{breiman2001}: 300 regression trees grown on bootstrap
+samples, with at least 5 paintings per leaf, averaged.
+\item \emph{Gradient boosting}~\cite{friedman2001}: trees added one after the other, each
+fitted to the errors of the previous ones, in the histogram-based implementation of
+scikit-learn~\cite{pedregosa2011} inspired by LightGBM~\cite{ke2017} (100 trees, learning
+rate 0.1, at most 31 leaves and at least 20 paintings per leaf).
+\end{itemize}
+The linear model is the first, simplest model; the tree models are brought in because the
+colour trends of \cref{fig:century} are not monotone in time, which a linear model cannot
+represent. The tree models use the library's default settings and were not tuned; this is
+a limitation discussed in \cref{sec:conclusion}.
+
+\subsection{Evaluation}
+Twenty per cent of the paintings are held out as a test set, split by artist: all works of
+an artist fall on the same side, and a painting without a named artist forms its own group.
+The models are compared by five-fold cross-validation on the other 80\%, again grouped by
+artist. The best model type is then refitted on the whole training set and scored once on
+the test set. Three measures are reported: the mean absolute error (MAE) in years, which is
+easy to interpret; the coefficient of determination $R^2$; and the share of paintings whose
+predicted year falls in the right century.
+
+\subsection{Robustness checks and diagnostics}
+Three checks address hypotheses H3 and H4: a model that knows only the department (one-hot
+encoded), a model that knows the department and the colours, and the colour model trained
+and evaluated on European Paintings alone. Feature importance is measured by permutation on
+the test set~\cite{breiman2001}: each feature is shuffled ten times and the increase in MAE
+is recorded.
+
+To ask whether the model learns from the images or mostly predicts the common dates, the
+test set is examined further: constant guesses (mean, median, a random training date); the
+same model trained on randomly shuffled years, which can only learn how frequent each date
+is; the rank correlation between predicted and true year, overall and within periods; the
+slope of predicted on true year, which equals 1 without shrinkage and 0 for a constant guess;
+errors century by century; and a variant of the model trained with equal total weight for
+each century.
+
+% ---------------------------------------------------------------------------
+% 5. Data
+% ---------------------------------------------------------------------------
+\section{The data set: its source, and how it was cleaned}
+\label{sec:data}
+
+\subsection{Source}
+The data come from the Met's Open Access collection: its public collection API
+(\url{https://metmuseum.github.io/}) and the Open Access table of the whole collection
+(\url{https://github.com/metmuseum/openaccess}). Both are released under Creative Commons
+Zero, so the data and images may be used and redistributed without restriction. On 1
+December 2026, a search of the API for paintings with an image, run department by
+department, returned 14{,}424 objects; 9{,}070 of them are marked as public domain in the
+Open Access table, matching the 9{,}070 results of the museum website's search for
+Open Access paintings. For each of them the API record gives the image address, and the
+``web-large'' version of the image was downloaded (582 to 625 pixels on its longest side).
+
+\subsection{Cleaning the metadata}
+\Cref{tab:cleaning} lists every step. Free-text fields were tidied (line breaks, repeated
+spaces, empty pieces of multi-artist fields, and the code 9999 for an unknown death year).
+Three rules then define the paintings suited to the question.
+\begin{enumerate}
+\item \emph{Flat painted works only.} The Met's ``paintings'' include drawings, prints,
+painted snuffboxes, souvenirs, instruments and sculpture. An object is dropped when its
+name contains one of 50 words that mark another medium or an object (for example
+\emph{drawing}, \emph{print}, \emph{snuffbox}, \emph{harpsichord}); 570 objects were
+dropped, most often drawings (226) and painted snuffboxes (67).
+\item \emph{A precise date.} Paintings whose date range is wider than 50 years are dropped
+(1{,}951 paintings), because the midpoint of a wide range is a poor target.
+\item \emph{From the year 1000.} The 71 earlier paintings are too few to learn from.
+\end{enumerate}
+
+\begin{table}[htbp]
+\centering
+\caption{From the Met's Open Access paintings to the analysis sample. The upper part is
+the metadata cleaning (code/02\_clean.py); the lower part removes photographs that cannot
+show a painting's colours (code/03\_features.py).}
+\label{tab:cleaning}
+\inputtable{tab_cleaning}
+\end{table}
+
+\subsection{Checking the photographs}
+An inspection of the paintings with extreme feature values showed that some photographs do
+not show a painting's colours at all. Two kinds were found and checked on random samples:
+\begin{itemize}
+\item \emph{black-and-white photographs} of colour paintings, old museum photographs that
+were never replaced (detected when 95\% of the pixels have chroma $C^*$ below 4);
+\item \emph{objects on a white studio background}, mostly portrait miniatures photographed
+with their frame and pendant ring (detected when more than half of the outer tenth of the
+image on each side is near-white, $L^*>85$ and $C^*<8$).
+\end{itemize}
+They were not rare: 752 black-and-white photographs (462 of them in the American Wing and
+207 in European Paintings, mostly of the eighteenth and nineteenth centuries) and 108
+objects on a white background. In an exploratory run made before they were removed (not
+part of the final pipeline), the model dated these photographs markedly better than the
+other paintings: it had learned that ``black-and-white photograph'' means an eighteenth- or
+nineteenth-century miniature, a fact about the museum's photography, not about painting. All 863 removed paintings,
+including three whose image could not be downloaded, are listed with their reason in
+\texttt{data/03\_excluded.csv}. The exclusion rule was fixed before the final models were
+run, and it makes the reported errors larger, not smaller.
+
+\subsection{The final sample}
+The analysis uses 5{,}615 paintings by 2{,}213 named artists, plus 715 paintings without a
+named artist. They come mainly from European Paintings (1{,}944), Asian Art (1{,}932) and
+the American Wing (1{,}152). The date midpoints range from 1000 to 1943, with a median of
+1767; 35\% of the paintings are dated to a single year, and the average date range is 11
+years. The sample is unbalanced: the nineteenth century alone holds 2{,}161 paintings, while
+the eleventh, twelfth and thirteenth together hold 196 (\cref{fig:century}). This imbalance
+reflects the collection, and it matters for the results.
+
+% ---------------------------------------------------------------------------
+% 6. Implementation
+% ---------------------------------------------------------------------------
+\section{The implementation}
+\label{sec:implementation}
+
+The project is written in Python 3.13 with pandas 2.3, NumPy 2.3, scikit-learn 1.7,
+SciPy 1.16, Pillow 12.0 and Matplotlib 3.10. The repository is organised in five stages, each
+a script that loads what the previous stage saved and saves what the next one needs:
+\begin{enumerate}
+\item \texttt{01\_get\_data.py} downloads the Open Access table, searches the API, and
+optionally downloads the images;
+\item \texttt{02\_clean.py} applies the cleaning rules of \cref{sec:data};
+\item \texttt{03\_features.py} checks each photograph and computes the 50 features;
+\item \texttt{04\_model.py} runs the cross-validation, the checks, the test-set evaluation
+and the diagnostics;
+\item \texttt{05\_figures.py} draws every figure and writes every table of this paper.
+\end{enumerate}
+Code used by several stages (file paths, the random seed, image loading) lives in
+\texttt{helpers.py}. A single random seed (42) is used everywhere, so the numbers in this
+paper are reproduced exactly. \texttt{main.py} runs the stages in order, in two versions: the
+quick version runs stages 4 and 5 from the committed feature table in under a minute and
+reproduces every result and figure of the paper; the full version downloads everything
+again.
+
+Two practical problems shaped the code. First, although the API documentation allows 80
+requests per second, it refused requests (HTTP 403) after a few seconds at 8 parallel
+requests; stage 1 therefore queries the API sequentially, about once per second, which
+makes the full download take two to three hours, while the images themselves are fetched
+in parallel from a separate server. Second, the images (about 1~GB) and the raw downloads
+are too large for the repository; they are re-created by stage 1, and only the tables built
+from them are committed, which Requirement 4.15 allows. The four example images of
+\cref{fig:examples} are committed so that every figure can be redrawn without the download.
+
+The runs reported here were made on an Apple M3 laptop: stage 3 takes about a minute,
+stage 4 about 40 seconds and stage 5 a few seconds. Before submission the repository was
+cloned into an empty folder, all results were deleted, and \texttt{python3 main.py}
+regenerated them identically.
+
+Finally, \texttt{predict\_date.py} applies the model to any photograph of a painting. It
+computes the same features, trains the gradient-boosting model on all 5{,}615 paintings,
+and reports a year with a range given by two quantile-loss models (5\% and 95\%). Under
+grouped cross-validation this range contains the true year for 80\% of the paintings; a
+first version with 10\% and 90\% quantiles covered only 68\%, so the model is overconfident
+on unseen artists and the range was widened. Applied to Vermeer's \emph{Girl with a Pearl
+Earring}, painted around 1665 and not part of the Met's collection, it predicts 1677, with a
+range of 1530--1873.
+
+% ---------------------------------------------------------------------------
+% 7. Results
+% ---------------------------------------------------------------------------
+\section{Results}
+\label{sec:results}
+
+\subsection{What the features look like}
+\Cref{fig:examples} shows four paintings and their basic-colour shares. The features follow
+what the eye sees: de Hooch's dark interior is 85\% black, Inness's landscape is the only
+cool picture (blue sky, green field), and Lippi's \emph{Annunciation} is the most colourful.
+The figure also shows a limitation of the basic colour terms: beige paper and salmon floors
+count as orange, because no basic term covers them.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.85\textwidth]{fig1_examples.png}
+\caption{Four paintings and the share of their pixels named with each basic colour; the
+title of each panel gives mean lightness ($L^*$), mean warmth ($b^*$) and colourfulness.
+Muted warm tones such as paper and floors count as orange.}
+\label{fig:examples}
+\end{figure}
+
+\Cref{fig:century} shows how four colour measures change over the centuries. Paintings
+become less red and less warm over time: the median $a^*$ falls from about 6 in the
+fourteenth century to about 1 in the twentieth, and the median $b^*$ from about 19 to 12.
+Lightness is not monotone: it falls to its lowest point in the sixteenth century (median 35)
+and rises again to 53 in the twentieth. Colourfulness peaks in the fourteenth and fifteenth
+centuries. The spread within each century, however, is wide, and the middle halves of
+neighbouring centuries overlap almost everywhere: colour changes with time, but a single
+painting's colours say little about its century.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.95\textwidth]{fig2_colour_by_century.png}
+\caption{Four colour measures by century, for all 5{,}615 paintings: median (line) and
+middle 50\% (band). Redness and warmth fall over time; lightness reaches its lowest point
+in the sixteenth century. The overlap between centuries shows why dating a single painting
+is hard.}
+\label{fig:century}
+\end{figure}
+
+\subsection{Model comparison}
+\Cref{tab:cv,fig:models} report the cross-validation results on the training paintings.
+Ridge regression improves on the baseline only a little (135 against 150 years of error),
+while the random forest (117) and gradient boosting (116) do much better. Hypothesis H2 is
+supported: the relation between colour and date is non-linear, as the U-shape of lightness
+in \cref{fig:century} suggested. Gradient boosting is retained for the rest of the analysis.
+
+\begin{table}[htbp]
+\centering
+\caption{Five-fold cross-validation on the 4{,}494 training paintings, grouped by artist.
+MAE: mean absolute error in years (lower is better); right century: share of paintings whose
+predicted year falls in the true century. Department and feature-set checks use gradient
+boosting.}
+\label{tab:cv}
+\small
+\inputtable{tab_cv}
+\end{table}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.8\textwidth]{fig3_model_comparison.png}
+\caption{Cross-validation error of every model and check (same numbers as
+\cref{tab:cv}). Grey bars use no colour information. Colour beats the department alone, and
+adding texture helps more than adding position.}
+\label{fig:models}
+\end{figure}
+
+\subsection{Performance on held-out artists}
+On the 1{,}121 test paintings, by artists never seen in training, the colour model has a
+mean error of 119 years, against 138 for the median-year baseline and 153 for the mean year
+(\cref{tab:test}). It explains about a quarter of the variance in dates ($R^2=0.26$) and
+places 31\% of the paintings in the right century, against 18\% for the baseline. Hypothesis
+H1 is supported. \Cref{fig:scatter} shows the predictions: they rise with the true date, but
+with a large scatter and a flat slope.
+
+\begin{table}[htbp]
+\centering
+\caption{Scores on the 1{,}121 test paintings. The upper part uses no image information;
+``shuffled years'' is the same model trained after randomly permuting the training years
+(mean of five permutations), which can only learn how frequent each date is.}
+\label{tab:test}
+\inputtable{tab_test}
+\end{table}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.55\textwidth]{fig4_predicted_vs_true.png}
+\caption{Predicted against true year for the test paintings, colour model. Points rise with
+the true date but lie on a much flatter line than the diagonal: early paintings are dated
+too late and nineteenth-century paintings too early.}
+\label{fig:scatter}
+\end{figure}
+
+\subsection{Is it colour, or the department?}
+The department in which a painting is kept is itself informative: a model that knows only
+the department reaches 121 years of error in cross-validation, close to the colour model
+(116). The two are not redundant, however: together they reach 96 years. Within European
+Paintings alone, where the department cannot help, colour still reduces the error from 138
+to 102 years. Hypothesis H3 is supported: part of the colour signal is shared with the
+department, but colour carries information of its own.
+
+\subsection{Position and texture}
+Adding the position features improves the cross-validation error by less than two years
+(116 to 115), while adding texture improves it by seven (to 109); with both, the error is
+109 and $R^2$ rises from 0.34 to 0.41 (\cref{tab:cv}). On the test set, the full model
+reaches 115 years against 119 for colour alone, and within European Paintings it reaches
+98 years. Hypothesis H4 is supported for texture and only weakly for position.
+
+The texture result needs a caution. Texture is measured on photographs, so it reflects the
+painted surface but also the camera, the lighting and the JPEG compression of each
+photographic campaign. The finest detail is found in the early centuries (medieval panels
+and manuscript pages), which is consistent with the paintings, but part of the gain may come
+from photography.
+
+\subsection{What the models use}
+\Cref{fig:importance} shows the permutation importance of the features. The colour model
+relies most on the share of black (11 years of extra error when shuffled), mean redness
+(10), mean lightness (9) and contrast (7): darkness and warmth, as \cref{fig:century}
+suggested. In the full model the most useful single feature is the fine detail of the
+texture (9 years), followed by the share of black, redness, and the lightness of the middle
+and top thirds of the picture, which separate gold grounds and skies from dark backgrounds.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.49\textwidth]{fig6_importance.png}\hfill
+\includegraphics[width=0.49\textwidth]{fig7_importance_all.png}
+\caption{Permutation importance on the test set: increase in mean error (years) when one
+feature is shuffled, mean and standard deviation over ten repeats. Left: colour model.
+Right: colour, position and texture model, coloured by feature group.}
+\label{fig:importance}
+\end{figure}
+
+\subsection{Where the model fails}
+The errors are far from uniform (\cref{tab:century,fig:errors}). Paintings from before 1600
+are dated much better than by the baseline, but always too late: the mean error is $+404$
+years in the eleventh century and $+123$ in the sixteenth. From the eighteenth century on,
+the model does worse than the baseline and dates paintings too early ($-117$ years in the
+nineteenth century). The slope of predicted on true year is only 0.29, and the predictions
+are much less spread out than the true dates (standard deviation 102 against 183 years).
+\Cref{fig:spread} shows the consequence: 46\% of the predictions fall in the eighteenth
+century, which holds 18\% of the test paintings, while the period 1800--1949, which holds
+46\%, receives 16\%.
+
+\begin{table}[htbp]
+\centering
+\caption{Test errors by true century, colour model. Mean error: average of predicted minus
+true year (positive: dated too late). The last column is the same model trained with equal
+total weight for each century.}
+\label{tab:century}
+\inputtable{tab_by_century}
+\end{table}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.85\textwidth]{fig5_error_by_century.png}
+\caption{Mean absolute test error by true century, colour model against the median-year
+baseline ($n$: test paintings per century). The model wins clearly before 1600 and loses
+after 1700.}
+\label{fig:errors}
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.85\textwidth]{fig8_prediction_spread.png}
+\caption{Share of test paintings by period: true date against predicted date (colour model).
+Predictions pile up in the seventeenth and eighteenth centuries.}
+\label{fig:spread}
+\end{figure}
+
+Does the model then learn anything beyond the frequency of each date? Three diagnostics say
+it does. First, the same model trained on shuffled years, which can only learn the date
+frequencies, has an error of 157 years, against 119 for the real model (\cref{tab:test}).
+Second, averaging the error over centuries so that each century counts equally gives 210
+years for the model and 313 for the baseline. Third, the rank correlation between predicted
+and true year is 0.43 overall. The signal, however, is concentrated in one contrast: the
+rank correlation is 0.39 among paintings made before 1600, but only 0.19 after 1600 and 0.14
+after 1700. Colour separates early from later paintings; it hardly orders paintings within
+the last three centuries.
+
+The pull towards the middle is the expected behaviour of a regression model with a weak
+signal: when the features say little, predicting near the centre of the distribution
+minimises the error. Giving each century equal weight in training reduces the pull (slope
+0.34) and the century-balanced error (175 years), and cuts the error for the early centuries
+sharply (\cref{tab:century}), but it raises the overall error to 136 years, because the
+numerous nineteenth-century paintings get worse. Which version is better depends on whether
+the rare early paintings or the typical painting matters more.
+
+% ---------------------------------------------------------------------------
+% 8. Conclusion
+% ---------------------------------------------------------------------------
+\section{Conclusion}
+\label{sec:conclusion}
+
+Colour does predict when a painting was made, but only roughly. On artists the model has
+never seen, colour features reduce the error from 138 to 119 years, texture brings it to
+115, and the signal survives a model trained on shuffled years, a control for the
+department, and a test within European paintings. The signal is mainly the contrast between
+the bright, warm, red and finely detailed paintings made before about 1600 and the darker,
+cooler and smoother paintings that followed. Within the eighteenth and nineteenth centuries,
+where most of the collection lies, colour hardly dates a painting, and the model's
+predictions shrink towards the seventeenth and eighteenth centuries.
+
+The project also shows how much the data preparation matters. Without removing the
+black-and-white and studio-background photographs, the model looked better and was learning
+the history of the museum's photography. Evaluating on unseen artists, rather than on a
+random split, was the second safeguard against an optimistic result.
+
+\paragraph{Limitations}
+The features are measured on photographs, so lighting, cameras and compression enter them,
+and aged varnish makes old paintings look warmer than they were painted. The target is the
+midpoint of the Met's date range, itself an estimate. The sample is unbalanced towards the
+nineteenth century. The tree models were used with default settings and not tuned, and the
+test set is a single split. The colour terms are coarse: muted warm tones all count as
+orange.
+
+\paragraph{Future work}
+Tuning the gradient-boosting model with a small grouped search would show whether the
+defaults leave accuracy behind. Features learned by a pretrained convolutional network
+would give an upper bound on what an image, rather than its colours alone, can say about its
+date. Treating the date as ordered classes (centuries) and balancing the classes would
+address the pull towards the middle. Finally, applying the same pipeline to another
+museum's open collection would test whether the result depends on the Met's holdings and
+photographs.
+
+% ---------------------------------------------------------------------------
+% 9. Appendix: declaration of tools (Requirements 4.5(9), 5 and 6)
+% ---------------------------------------------------------------------------
+\appendix
+\section{Declaration of tools used}
+\label{sec:tools}
+
+\paragraph{Generative AI}
+Claude (Anthropic, model Claude Opus 5.5, used through the Claude Code assistant in Visual
+Studio Code) was used throughout the project, as follows.
+\begin{itemize}
+\item \emph{Code.} Claude wrote the code of all stages (\texttt{01\_get\_data.py} to
+\texttt{05\_figures.py}, \texttt{helpers.py}, \texttt{main.py} and \texttt{predict\_date.py})
+at my request and following my decisions, which are listed below. Each file states in its
+header that it was written with Claude. I asked for: downloading the Met's Open Access
+metadata and images; cleaning rules for flat paintings with precise dates; colour, position
+and texture features; grouped evaluation of a baseline, ridge regression, a random forest
+and gradient boosting; the department, European-only and feature-set checks; the
+diagnostics of \cref{sec:results}; the figures and tables; and a tool to date a new image.
+\item \emph{Analysis.} Claude proposed the department and European-only checks, ran the
+diagnostics of \cref{sec:results} in answer to questions I raised, found the rate limit of the Met's interface, and found the black-and-white and studio-background
+photographs by inspecting extreme feature values.
+\item \emph{Writing.} Claude drafted this paper from the repository's results; I revised the
+text. \textbf{[Elisa: describe here what you rewrote yourself, then delete this note.]}
+\end{itemize}
+
+\paragraph{My decisions}
+\textbf{[Elisa: check and complete this list, then delete this note.]} The research question
+and the choice of the Met's collection; keeping only flat painted works dated within 50
+years, from the year 1000; adding position and texture features; excluding the
+black-and-white and studio-background photographs; adding the tool that dates a new image.
+I checked the features on example paintings, the excluded photographs on random samples,
+and that the repository reproduces every number in this paper.
+
+\paragraph{Code from other sources}
+No code was copied from repositories, articles, forums or other students. The formulas
+implemented follow published sources, cited where they are used: the sRGB to CIELAB
+conversion~\cite{cie2004}, the eleven basic colour terms~\cite{berlin1969}, and the
+colourfulness index~\cite{hasler2003}. The libraries listed in
+\cref{sec:implementation} were used as published. The paper uses the SIAM article template
+from Overleaf.
+
+% ---------------------------------------------------------------------------
+% References
+% ---------------------------------------------------------------------------
+\begin{thebibliography}{99}
+
+\bibitem{berlin1969}
+{\sc B.~Berlin and P.~Kay}, {\em Basic Color Terms: Their Universality and Evolution},
+University of California Press, Berkeley, 1969.
+
+\bibitem{breiman2001}
+{\sc L.~Breiman}, {\em Random forests}, Machine Learning, 45 (2001), pp.~5--32.
+
+\bibitem{cie2004}
+{\sc Commission Internationale de l'\'Eclairage}, {\em Colorimetry}, CIE Publication 15:2004,
+3rd ed., Vienna, 2004.
+
+\bibitem{elgammal2018}
+{\sc A.~Elgammal, B.~Liu, D.~Kim, M.~Elhoseiny, and M.~Mazzone}, {\em The shape of art
+history in the eyes of the machine}, in Proceedings of the AAAI Conference on Artificial
+Intelligence, 2018.
+
+\bibitem{friedman2001}
+{\sc J.~H. Friedman}, {\em Greedy function approximation: a gradient boosting machine},
+Annals of Statistics, 29 (2001), pp.~1189--1232.
+
+\bibitem{hasler2003}
+{\sc D.~Hasler and S.~S\"usstrunk}, {\em Measuring colourfulness in natural images}, in
+Human Vision and Electronic Imaging VIII, Proceedings of SPIE 5007, 2003, pp.~87--95.
+
+\bibitem{hoerl1970}
+{\sc A.~E. Hoerl and R.~W. Kennard}, {\em Ridge regression: biased estimation for
+nonorthogonal problems}, Technometrics, 12 (1970), pp.~55--67.
+
+\bibitem{karayev2014}
+{\sc S.~Karayev, M.~Trentacoste, H.~Han, A.~Agarwala, T.~Darrell, A.~Hertzmann, and
+H.~Winnemoeller}, {\em Recognizing image style}, in Proceedings of the British Machine Vision
+Conference, 2014.
+
+\bibitem{kaufman2012}
+{\sc S.~Kaufman, S.~Rosset, C.~Perlich, and O.~Stitelman}, {\em Leakage in data mining:
+formulation, detection, and avoidance}, ACM Transactions on Knowledge Discovery from Data, 6
+(2012), article 15.
+
+\bibitem{ke2017}
+{\sc G.~Ke, Q.~Meng, T.~Finley, T.~Wang, W.~Chen, W.~Ma, Q.~Ye, and T.-Y. Liu}, {\em
+LightGBM: a highly efficient gradient boosting decision tree}, in Advances in Neural
+Information Processing Systems 30, 2017.
+
+\bibitem{kim2014}
+{\sc D.~Kim, S.-W. Son, and H.~Jeong}, {\em Large-scale quantitative analysis of painting
+arts}, Scientific Reports, 4 (2014), article 7370.
+
+\bibitem{lee2020}
+{\sc B.~Lee, D.~Kim, S.~Sun, H.~Jeong, and J.~Park}, {\em Dissecting landscape art history
+with information theory}, Proceedings of the National Academy of Sciences, 117 (2020),
+pp.~26580--26590.
+
+\bibitem{pedregosa2011}
+{\sc F.~Pedregosa et al.}, {\em Scikit-learn: machine learning in Python}, Journal of
+Machine Learning Research, 12 (2011), pp.~2825--2830.
+
+\bibitem{roberts2017}
+{\sc D.~R. Roberts et al.}, {\em Cross-validation strategies for data with temporal,
+spatial, hierarchical, or phylogenetic structure}, Ecography, 40 (2017), pp.~913--929.
+
+\bibitem{saleh2016}
+{\sc B.~Saleh and A.~Elgammal}, {\em Large-scale classification of fine-art paintings:
+learning the right metric on the right feature}, International Journal for Digital Art
+History, 2 (2016).
+
+\bibitem{shamir2010}
+{\sc L.~Shamir, T.~Macura, N.~Orlov, D.~M. Eckley, and I.~G. Goldberg}, {\em
+Impressionism, expressionism, surrealism: automated recognition of painters and schools of
+art}, ACM Transactions on Applied Perception, 7 (2010), article 8.
+
+\end{thebibliography}
+
+\end{document}

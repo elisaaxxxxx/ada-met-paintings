@@ -1,0 +1,23 @@
+check,value
+"MAE, constant guess: mean year",153.271
+"R², constant guess: mean year",-0.022
+"MAE, constant guess: median year",138.456
+"R², constant guess: median year",-0.059
+"MAE, constant guess: random training date",194.181
+"R², constant guess: random training date",-0.957
+"MAE, model",119.295
+"R², model",0.262
+"rank correlation predicted vs true, model",0.426
+"rank correlation predicted vs true, all-features model",0.477
+"MAE, same model trained on shuffled years (mean of 5)",156.980
+rank correlation within 1000-1600,0.390
+rank correlation within 1600-1950,0.193
+rank correlation within 1700-1950,0.142
+slope of predicted on true year (1 = no shrinkage),0.288
+spread (std) of true years,182.887
+spread (std) of predicted years,101.652
+"MAE, model trained with equal weight per century",135.689
+"slope, model trained with equal weight per century",0.344
+"century-balanced MAE, model",209.909
+"century-balanced MAE, baseline (median year)",313.083
+"century-balanced MAE, model trained with equal weights",175.289

@@ -4,3 +4,4 @@ requests
 pillow
 scikit-learn
 matplotlib
+scipy

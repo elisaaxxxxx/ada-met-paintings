@@ -13,12 +13,15 @@ RAW = DATA / "raw"                                # step 1: downloaded sources a
 METADATA = DATA / "01_paintings_metadata.csv"    # step 1: all 9,070 Open Access paintings
 IMAGES = DATA / "01_images"                      # step 1 (--images): one .jpg per painting
 CLEAN = DATA / "02_paintings_clean.csv"          # step 2: paintings kept for the analysis
+CLEANING_STEPS = DATA / "02_cleaning_steps.csv"  # step 2: paintings kept and dropped by each rule
 FEATURES = DATA / "03_features.csv"              # step 3: colour features per painting
 EXCLUDED = DATA / "03_excluded.csv"              # step 3: paintings left out, with the reason
 CV_SCORES = DATA / "04_cv_scores.csv"            # step 4: cross-validation score of each model
 TEST_SCORE = DATA / "04_test_score.csv"          # step 4: final score on the held-out test set
 PREDICTIONS = DATA / "04_test_predictions.csv"   # step 4: true and predicted year, test paintings
 IMPORTANCE = DATA / "04_importance.csv"          # step 4: permutation importance of each feature
+DIAGNOSTICS = DATA / "04_diagnostics.csv"        # step 4: is the model learning colour, or common dates?
+BY_CENTURY = DATA / "04_by_century.csv"          # step 4: test errors century by century
 
 SEED = 42  # one seed for every stage, so results can be reproduced
 

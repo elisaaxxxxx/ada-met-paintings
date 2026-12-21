@@ -30,18 +30,42 @@ The steps, if you want to run them one by one (in this order):
 | 1 | `python3 code/01_get_data.py --images` | `data/01_paintings_metadata.csv`, `data/01_images/` | ~2–3 h (the Met API allows ~1 request/s) |
 | 2 | `python3 code/02_clean.py` | `data/02_paintings_clean.csv` | < 1 min |
 | 3 | `python3 code/03_features.py` (needs the images of step 1) | `data/03_features.csv`, `data/03_excluded.csv` (paintings left out, with the reason) | ~1 min (if the images are on a cloud-synced folder that offloads files, e.g. iCloud Desktop, much longer) |
-| 4 | `python3 code/04_model.py` | `data/04_cv_scores.csv`, `data/04_test_score.csv`, `data/04_test_predictions.csv`, `data/04_importance.csv` | < 1 min |
-| 5 | `python3 code/05_figures.py` | `figures/` (7 figures) | < 10 s |
+| 4 | `python3 code/04_model.py` | `data/04_cv_scores.csv`, `data/04_test_score.csv`, `data/04_test_predictions.csv`, `data/04_importance.csv`, `data/04_diagnostics.csv`, `data/04_by_century.csv` | < 1 min |
+| 5 | `python3 code/05_figures.py` | `figures/` (8 figures) | < 10 s |
 
 Everything runs in the Nuvolos workspace; no other resource is needed. <!-- TODO: confirm (Requirement 4.24) -->
 
 ## Try it on any painting
 
-`python3 code/predict_date.py my_painting.jpg` estimates the year of any photo of a
-painting, with a range that contains the true year for 8 paintings out of 10 (checked on
-artists the model never saw). It uses the same features and model as the paper, trained
-on all 5,615 paintings (~10 s). Crop frames and backgrounds first; expect an error of
-about a century.
+`code/predict_date.py` estimates the year of **any photo of a painting**, including one from
+outside the Met collection. The image does not need to be added to the data: the script
+computes the same 50 features as the paper on it and uses the same model, trained on all
+5,615 paintings (~10 s).
+
+1. Save the painting as a `.jpg` or `.png` file anywhere on your computer (e.g. right-click
+   the image on a museum website → *Save Image As…*). Keep it outside this folder, so it is
+   not committed by mistake (images from other sites are often copyrighted).
+2. Crop it to the painted surface: no frame, wall or white background.
+3. From the repository root, give the script the path to the file. Put quotes around a path
+   with spaces; several images can be given at once:
+
+```
+python3 code/predict_date.py ~/Desktop/"Girl with a Pearl Earring.jpeg"
+```
+
+Output:
+
+```
+Girl with a Pearl Earring.jpeg
+  estimated year: about 1677
+  likely range (80%): 1530 – 1873
+  lightness 24/100 · warmth 7 · colourfulness 45 · fine detail 3.5
+```
+
+(Vermeer painted it around 1665.) The range contains the true year for 8 paintings out of
+10, checked on artists the model never saw. Expect an error of about a century on average;
+the model knows nothing before 1000 or after about 1950, and warns about black-and-white
+photos, for which its estimate is unreliable.
 
 ## Data
 

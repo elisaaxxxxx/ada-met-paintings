@@ -10,6 +10,13 @@ Makes every figure in the paper from the outputs of steps 2–4; saves them in f
   fig5_error_by_century.png   test error by century, model vs baseline
   fig6_importance.png         permutation importance of the colour features
   fig7_importance_all.png     permutation importance, colour + position + texture model
+  fig8_prediction_spread.png  how true and predicted years are spread (test set):
+                              predictions pile up in the 17th-18th centuries
+and the tables of the paper, as LaTeX (included with \\input in paper/paper.tex):
+  tab_cleaning.tex            paintings kept and dropped at each step
+  tab_cv.tex                  cross-validation scores of every model and check
+  tab_test.tex                test-set scores, with constant guesses and shuffled years
+  tab_by_century.tex          test errors century by century
 
 Run:   python3 code/05_figures.py      (from the repository root)
 
@@ -24,8 +31,9 @@ import pandas as pd
 
 import shutil
 
-from helpers import (CLEAN, CV_SCORES, DATA, FEATURES, FIGURES, IMAGES, IMPORTANCE,
-                     PREDICTIONS, load_image, set_seed)
+from helpers import (BY_CENTURY, CLEAN, CLEANING_STEPS, CV_SCORES, DATA, DIAGNOSTICS,
+                     EXCLUDED, FEATURES, FIGURES, IMAGES, IMPORTANCE, PREDICTIONS,
+                     TEST_SCORE, load_image, set_seed)
 
 # Colours: reference data-viz palette (light mode).
 BLUE, ORANGE, AQUA = "#257de0", "#f47230", "#00b894"
@@ -102,6 +110,11 @@ def fig_examples(feats, meta):
     save(fig, "fig1_examples.png")
 
 
+# Units of the four measures in fig 2 (CIELAB L*, a*, b*; Hasler & Suesstrunk 2003).
+UNITS = {"L_mean": "L* (0 = black, 100 = white)", "a_mean": "a* (+ = red, − = green)",
+         "b_mean": "b* (+ = yellow, − = blue)", "colourfulness": "Hasler–Süsstrunk score"}
+
+
 def fig_colour_by_century(data):
     cols = ["L_mean", "a_mean", "b_mean", "colourfulness"]
     by = data.groupby("century")
@@ -114,6 +127,7 @@ def fig_colour_by_century(data):
         ax.plot(centuries, q[0.5], color=BLUE, linewidth=2, marker="o", markersize=4,
                 label="median")
         ax.set_title(LABELS[col], loc="left")
+        ax.set_ylabel(UNITS[col])
     for ax in axes[1]:
         ax.set_xticks(centuries, [f"{c}s" for c in centuries], rotation=45)
         ax.set_xlabel("century")
@@ -236,6 +250,104 @@ def fig_importance_all(imp, top=15):
     save(fig, "fig7_importance_all.png")
 
 
+def fig_prediction_spread(pred):
+    bins = [1000, 1300, 1500, 1600, 1700, 1800, 1950]
+    labels = ["1000–1299", "1300–1499", "1500s", "1600s", "1700s", "1800–1949"]
+    def shares(years):
+        return (pd.Series(pd.cut(np.clip(years, 1000, 1949), bins, labels=labels, right=False))
+                .value_counts(normalize=True).loc[labels] * 100)
+    true, predicted = shares(pred["dateMid"]), shares(pred["predicted"])
+    x = np.arange(len(labels))
+    w = 0.38
+    fig, ax = plt.subplots(figsize=(8, 3.6))
+    ax.bar(x - w / 2 - 0.01, true, w, color=GREY, label="true date")
+    ax.bar(x + w / 2 + 0.01, predicted, w, color=BLUE, label="predicted date (colour model)")
+    for xi, (t, p) in enumerate(zip(true, predicted)):
+        ax.text(xi - w / 2, t + 0.8, f"{t:.0f}", ha="center", fontsize=8, color=TEXT)
+        ax.text(xi + w / 2, p + 0.8, f"{p:.0f}", ha="center", fontsize=8, color=TEXT)
+    ax.set_xticks(x, labels)
+    ax.grid(axis="x", visible=False)
+    ax.set_ylabel("share of test paintings (%)")
+    ax.set_xlabel("period")
+    ax.set_title(f"Where the dates fall: true vs predicted ({len(pred)} test paintings)", loc="left")
+    ax.legend(loc="upper left")
+    fig.tight_layout()
+    save(fig, "fig8_prediction_spread.png")
+
+
+def latex_table(name, header, rows, align):
+    """Write a booktabs tabular to figures/<name>.tex (no float: the paper adds caption)."""
+    lines = [rf"\begin{{tabular}}{{{align}}}", r"\toprule", " & ".join(header) + r" \\", r"\midrule"]
+    for row in rows:
+        if row != "MIDRULE":   # LaTeX minus sign, not a hyphen
+            row = [c.replace("-", "$-$", 1) if c[:1] == "-" and c[1:2].isdigit() else c for c in row]
+        lines.append(r"\midrule" if row == "MIDRULE" else " & ".join(row) + r" \\")
+    lines += [r"\bottomrule", r"\end{tabular}", ""]
+    (FIGURES / f"{name}.tex").write_text("\n".join(lines))
+    print(f"  figures/{name}.tex")
+
+
+def n(x):
+    return f"{x:,.0f}".replace(",", "{,}")
+
+
+def write_tables():
+    steps = pd.read_csv(CLEANING_STEPS)
+    excluded = pd.read_csv(EXCLUDED)["reason"].value_counts()
+    kept = int(steps["kept"].iloc[-1])
+    rows = [["Met Open Access paintings with an image", "", n(steps["kept"].iloc[0])]]
+    labels = {"flat painted works": "not a flat painted work (drawing, print, object...)",
+              "date range <= 50 years": "date range wider than 50 years",
+              "midpoint >= 1000": "date midpoint before 1000"}
+    for _, r in steps.iloc[1:].iterrows():
+        rows.append([labels[r["rule"]], n(-r["dropped"]), n(r["kept"])])
+    rows.append("MIDRULE")
+    for reason in ["no image", "black-and-white photo", "object on a white background"]:
+        kept -= excluded.get(reason, 0)
+        rows.append([reason, n(-excluded.get(reason, 0)), n(kept)])
+    latex_table("tab_cleaning", ["Step", "Dropped", "Remaining"], rows, "lrr")
+
+    cv = pd.read_csv(CV_SCORES)
+    check_names = {"main": "Colour features", "department": "Department check",
+                   "feature sets": "Feature sets", "European Paintings only": "European Paintings only"}
+    rows, last = [], None
+    for _, r in cv.iterrows():
+        if r["check"] == "feature sets" and r["features"] == "colour":
+            continue                                   # same as the main gradient boosting row
+        if last is not None and r["check"] != last:
+            rows.append("MIDRULE")
+        last = r["check"]
+        label = r["model"] if r["check"] == "main" else (
+            r["features"] if r["check"] != "European Paintings only"
+            else f"{r['features']}, {r['model']}")
+        rows.append([check_names[r["check"]] if rows == [] or rows[-1] == "MIDRULE" else "",
+                     label, f"{r['MAE_years']:.1f}", f"{r['R2']:.2f}", f"{r['century_acc']:.0%}".replace("%", r"\%")])
+    latex_table("tab_cv", ["Check", "Model / features", "MAE (years)", "$R^2$", "Right century"],
+                rows, "llrrr")
+
+    test = pd.read_csv(TEST_SCORE)
+    diag = pd.read_csv(DIAGNOSTICS).set_index("check")["value"]
+    rows = [["always the mean training year", f"{diag['MAE, constant guess: mean year']:.1f}",
+             f"{diag['R², constant guess: mean year']:.2f}"],
+            ["always the median training year (baseline)", f"{diag['MAE, constant guess: median year']:.1f}",
+             f"{diag['R², constant guess: median year']:.2f}"],
+            ["a random training date", f"{diag['MAE, constant guess: random training date']:.1f}",
+             f"{diag['R², constant guess: random training date']:.2f}"],
+            ["gradient boosting trained on shuffled years",
+             f"{diag['MAE, same model trained on shuffled years (mean of 5)']:.1f}", "--"],
+            "MIDRULE"]
+    for _, r in test[test["features"] != "none"].iterrows():
+        rows.append([f"gradient boosting, {r['features']}", f"{r['MAE_years']:.1f}", f"{r['R2']:.2f}"])
+    latex_table("tab_test", ["Prediction", "MAE (years)", "$R^2$"], rows, "lrr")
+
+    by = pd.read_csv(BY_CENTURY)
+    rows = [[f"{int(r['century'])}s", n(r["n"]), f"{r['mean_signed_error']:+.0f}",
+             n(r["MAE_model"]), n(r["MAE_baseline"]), n(r["MAE_equal_weights"])]
+            for _, r in by.iterrows()]
+    latex_table("tab_by_century", ["Century", "$n$", "Mean error", "MAE model", "MAE baseline",
+                                   "MAE equal weights"], rows, "lrrrrr")
+
+
 def main():
     set_seed()
     FIGURES.mkdir(exist_ok=True)
@@ -258,6 +370,8 @@ def main():
     imp = pd.read_csv(IMPORTANCE)
     fig_importance(imp[imp["features"] == "colour"])
     fig_importance_all(imp[imp["features"] == "colour + position + texture"])
+    fig_prediction_spread(pred)
+    write_tables()
 
 
 if __name__ == "__main__":

@@ -14,7 +14,8 @@ Rules (chosen 1 Dec 2026):
      is at most MAX_RANGE years.
   3. From MIN_YEAR onwards: earlier centuries have too few paintings to learn from.
 
-The target is the midpoint of the date range. Saves data/02_paintings_clean.csv.
+The target is the midpoint of the date range. Saves data/02_paintings_clean.csv,
+and the number of paintings kept by each rule in data/02_cleaning_steps.csv.
 
 Run:   python3 code/02_clean.py      (from the repository root)
 
@@ -22,7 +23,7 @@ Written with Claude (Anthropic) — declare in the appendix (Requirements 5.2, 6
 """
 import pandas as pd
 
-from helpers import CLEAN, METADATA, set_seed
+from helpers import CLEAN, CLEANING_STEPS, METADATA, set_seed
 
 MAX_RANGE = 50      # years: widest date range kept
 MIN_YEAR = 1000     # earliest date midpoint kept
@@ -105,6 +106,7 @@ def main():
     })
     steps["dropped"] = -steps["kept"].diff().fillna(0).astype(int)
     print("\n" + steps.to_string(index=False))
+    steps.to_csv(CLEANING_STEPS, index=False)
 
     clean = df[flat & precise & recent].copy()
     clean["century"] = (clean["dateMid"] // 100 * 100).astype(int)

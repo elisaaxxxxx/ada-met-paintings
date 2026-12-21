@@ -1,0 +1,13 @@
+\begin{tabular}{lrr}
+\toprule
+Prediction & MAE (years) & $R^2$ \\
+\midrule
+always the mean training year & 153.3 & $-$0.02 \\
+always the median training year (baseline) & 138.5 & $-$0.06 \\
+a random training date & 194.2 & $-$0.96 \\
+gradient boosting trained on shuffled years & 157.0 & -- \\
+\midrule
+gradient boosting, colour & 119.3 & 0.26 \\
+gradient boosting, colour + position + texture & 114.6 & 0.32 \\
+\bottomrule
+\end{tabular}

@@ -1,0 +1,5 @@
+rule,kept,dropped
+start,9070,0
+flat painted works,8500,570
+date range <= 50 years,6549,1951
+midpoint >= 1000,6478,71
