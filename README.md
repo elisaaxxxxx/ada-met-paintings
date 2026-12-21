@@ -35,6 +35,14 @@ The steps, if you want to run them one by one (in this order):
 
 Everything runs in the Nuvolos workspace; no other resource is needed. <!-- TODO: confirm (Requirement 4.24) -->
 
+## Try it on any painting
+
+`python3 code/predict_date.py my_painting.jpg` estimates the year of any photo of a
+painting, with a range that contains the true year for 8 paintings out of 10 (checked on
+artists the model never saw). It uses the same features and model as the paper, trained
+on all 5,615 paintings (~10 s). Crop frames and backgrounds first; expect an error of
+about a century.
+
 ## Data
 
 The Metropolitan Museum of Art Open Access collection, through its public API
@@ -48,6 +56,6 @@ are committed in `data/examples/`, so step 5 runs without the download.
 - `paper.pdf` — the research paper
 - `recording.mp4` — the presentation <!-- or a link, if the file is too large -->
 - `main.py` — runs the steps in order (quick or full version)
-- `code/` — one file per stage; shared functions in `helpers.py`
+- `code/` — one file per stage; shared functions in `helpers.py`; `predict_date.py` dates a new image
 - `data/` — the data, or the script that fetches it
 - `figures/` — every figure in the paper, made by `05_figures.py`
