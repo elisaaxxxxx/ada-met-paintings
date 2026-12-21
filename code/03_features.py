@@ -25,6 +25,17 @@ For each painting:
                            lightness spread inside 8x8 blocks, share of flat blocks
      Step 4 compares A-D alone with A-D + E, + F and + E + F.
 
+Paintings left out (listed with the reason in data/03_excluded.csv):
+  - no image: the Met gives none, or the download failed;
+  - black-and-white photo: 95% of pixels have Lab chroma below BW_CHROMA. The
+    photo has no colour, so it says nothing about the palette (old museum photos,
+    mostly miniatures and 18th-19th c. works);
+  - object on a white background: more than WHITE_BG of the outer band (EDGE_BAND
+    of each side) is near-white and colourless. The photo shows the object (frame,
+    pendant ring) on a studio background, whose white would count as paint.
+  Checked by eye on random samples (Dec 2026). Kept in, the model learned a
+  shortcut ("black-and-white photo -> 18th-19th century") instead of colours.
+
 Run:   python3 code/03_features.py      (from the repository root)
 
 Written with Claude (Anthropic) — declare in the appendix (Requirements 5.2, 6.6).
@@ -33,7 +44,7 @@ import numpy as np
 import pandas as pd
 from matplotlib.colors import rgb_to_hsv
 
-from helpers import CLEAN, FEATURES, IMAGES, load_image, set_seed
+from helpers import CLEAN, EXCLUDED, FEATURES, IMAGES, load_image, set_seed
 
 GREY_S = 0.15       # saturation below this = near-grey (no reliable hue)
 DARK_V = 0.15       # value below this = near-black (no reliable hue)
@@ -41,6 +52,9 @@ N_HUE = 12          # hue slices of 360 / 12 = 30 degrees
 EDGE = 10           # Lab lightness change per pixel above this = an edge pixel
 BLOCK = 8           # px: side of the blocks for local texture
 FLAT = 2            # lightness std below this inside a block = a flat block
+BW_CHROMA = 4       # Lab chroma: 95th percentile below this = black-and-white photo
+EDGE_BAND = 0.10    # share of height/width on each side checked for a white background
+WHITE_BG = 0.5      # share of that band near-white (L > 85, chroma < 8) = studio background
 
 # The 11 basic colour terms (Berlin & Kay 1969), and the rules that name a pixel.
 BASIC = ["black", "white", "grey", "red", "orange", "yellow",
@@ -161,22 +175,46 @@ def image_features(rgb):
             **texture_features(lab[..., 0])}
 
 
+def photo_problem(rgb):
+    """Why this photo cannot be used for colour, or None if it can. rgb: (h, w, 3)."""
+    h, w, _ = rgb.shape
+    lab = rgb_to_lab(rgb.reshape(-1, 3)).reshape(h, w, 3)
+    chroma = np.hypot(lab[..., 1], lab[..., 2])
+    if np.percentile(chroma, 95) < BW_CHROMA:
+        return "black-and-white photo"
+    dy, dx = round(h * EDGE_BAND), round(w * EDGE_BAND)
+    band = np.ones((h, w), dtype=bool)
+    band[dy: h - dy, dx: w - dx] = False
+    white = (lab[..., 0] > 85) & (chroma < 8)
+    if white[band].mean() > WHITE_BG:
+        return "object on a white background"
+    return None
+
+
 def main():
     set_seed()
     paintings = pd.read_csv(CLEAN)
-    rows, missing = [], 0
+    rows, excluded = [], []
     for n, oid in enumerate(paintings["objectID"], 1):
         path = IMAGES / f"{oid}.jpg"
         if not path.exists():
-            missing += 1
+            excluded.append({"objectID": oid, "reason": "no image"})
             continue
-        rows.append({"objectID": oid, **image_features(load_pixels(path))})
+        rgb = load_pixels(path)
+        problem = photo_problem(rgb)
+        if problem:
+            excluded.append({"objectID": oid, "reason": problem})
+            continue
+        rows.append({"objectID": oid, **image_features(rgb)})
         if n % 500 == 0:
             print(f"  {n}/{len(paintings)}", flush=True)
     table = pd.DataFrame(rows)
     table.to_csv(FEATURES, index=False)
-    print(f"{len(table)} paintings, {table.shape[1] - 1} features -> {FEATURES}"
-          f"  ({missing} without an image, skipped)")
+    excluded = pd.DataFrame(excluded)
+    excluded.to_csv(EXCLUDED, index=False)
+    print(f"{len(table)} paintings, {table.shape[1] - 1} features -> {FEATURES}")
+    print(f"{len(excluded)} left out -> {EXCLUDED}:")
+    print(excluded["reason"].value_counts().to_string())
 
 
 if __name__ == "__main__":

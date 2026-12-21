@@ -14,6 +14,7 @@ METADATA = DATA / "01_paintings_metadata.csv"    # step 1: all 9,070 Open Access
 IMAGES = DATA / "01_images"                      # step 1 (--images): one .jpg per painting
 CLEAN = DATA / "02_paintings_clean.csv"          # step 2: paintings kept for the analysis
 FEATURES = DATA / "03_features.csv"              # step 3: colour features per painting
+EXCLUDED = DATA / "03_excluded.csv"              # step 3: paintings left out, with the reason
 CV_SCORES = DATA / "04_cv_scores.csv"            # step 4: cross-validation score of each model
 TEST_SCORE = DATA / "04_test_score.csv"          # step 4: final score on the held-out test set
 PREDICTIONS = DATA / "04_test_predictions.csv"   # step 4: true and predicted year, test paintings
