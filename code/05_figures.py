@@ -12,7 +12,7 @@ Makes every figure in the paper from the outputs of steps 2–4; saves them in f
   fig7_importance_all.png     permutation importance, colour + position + texture model
   fig8_prediction_spread.png  how true and predicted years are spread (test set):
                               predictions pile up in the 17th-18th centuries
-and the tables of the paper, as LaTeX (included with \\input in paper/paper.tex):
+and the tables of the paper, as LaTeX (used in the paper, paper.pdf):
   tab_cleaning.tex            paintings kept and dropped at each step
   tab_cv.tex                  cross-validation scores of every model and check
   tab_test.tex                test-set scores, with constant guesses and shuffled years
