@@ -33,7 +33,8 @@ The steps, if you want to run them one by one (in this order):
 | 4 | `python3 code/04_model.py` | `data/04_cv_scores.csv`, `data/04_test_score.csv`, `data/04_test_predictions.csv`, `data/04_importance.csv`, `data/04_diagnostics.csv`, `data/04_by_century.csv` | < 1 min |
 | 5 | `python3 code/05_figures.py` | `figures/` (8 figures) | < 10 s |
 
-Everything runs in the Nuvolos workspace; no other resource is needed. <!-- TODO: confirm (Requirement 4.24) -->
+Everything runs in the Nuvolos workspace; no other resource is needed. Tested on 25 December 2026: a fresh `git clone` in Nuvolos (Python 3.12, scikit-learn 1.8), `pip install -r requirements.txt` and `python3 main.py` ran all steps to the end.
+With scikit-learn 1.8 (Nuvolos) the test-set results and diagnostics are identical to the paper; cross-validation scores differ by up to 2 years, because the newer version assigns artists to folds differently. The paper was produced with scikit-learn 1.7.2.
 
 ## Try it on any painting
 
