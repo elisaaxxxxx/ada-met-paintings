@@ -7,7 +7,8 @@ year with the same model as step 4 (gradient boosting, all features), trained on
 all 5,615 Met paintings of data/03_features.csv. Two more models of the same kind
 (quantile loss, 5% and 95%) give a range that contains the true year for 8
 paintings out of 10: checked with 5-fold cross-validation grouped by artist
-(10%/90% quantiles covered only 68% on unseen artists, so they were widened).
+(10%/90% quantiles covered only 68% on unseen artists, so they were widened;
+code/check_range.py reproduces both numbers).
 The range is wide, about 400 years for a typical painting.
 
 Run:   python3 code/predict_date.py my_painting.jpg [other.jpg ...]
@@ -17,7 +18,7 @@ Works best on a colour photo of the painted surface alone: crop frames and
 backgrounds. Like the model in the paper, it is off by about 115 years on average,
 and it is most useful for telling early paintings (before 1600) from later ones.
 
-Written with Claude (Anthropic) — declare in the appendix (Requirements 5.2, 6.6).
+Written with Claude (Anthropic).
 """
 import argparse
 import importlib.util

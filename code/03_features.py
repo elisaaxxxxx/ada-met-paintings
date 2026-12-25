@@ -38,7 +38,7 @@ Paintings left out (listed with the reason in data/03_excluded.csv):
 
 Run:   python3 code/03_features.py      (from the repository root)
 
-Written with Claude (Anthropic) — declare in the appendix (Requirements 5.2, 6.6).
+Written with Claude (Anthropic).
 """
 import numpy as np
 import pandas as pd

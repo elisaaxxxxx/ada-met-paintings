@@ -19,7 +19,7 @@ and the number of paintings kept by each rule in data/02_cleaning_steps.csv.
 
 Run:   python3 code/02_clean.py      (from the repository root)
 
-Written with Claude (Anthropic) — declare in the appendix (Requirements 5.2, 6.6).
+Written with Claude (Anthropic).
 """
 import pandas as pd
 

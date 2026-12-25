@@ -15,7 +15,7 @@ Two versions:
                                 changes over time, so the numbers may differ slightly
                                 from the paper, which uses the committed data.
 
-Written with Claude (Anthropic) — declare in the appendix (Requirements 5.2, 6.6).
+Written with Claude (Anthropic).
 """
 import argparse
 import os

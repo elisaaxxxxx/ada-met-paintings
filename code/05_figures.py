@@ -20,7 +20,7 @@ and the tables of the paper, as LaTeX (used in the paper, paper.pdf):
 
 Run:   python3 code/05_figures.py      (from the repository root)
 
-Written with Claude (Anthropic) — declare in the appendix (Requirements 5.2, 6.6).
+Written with Claude (Anthropic).
 """
 import matplotlib
 

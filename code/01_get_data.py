@@ -9,17 +9,17 @@ Reproduces the website search (9,070 results on 1 Dec 2026)
   3. keeps those the CSV marks as public domain (= Open Access);
   4. saves the table to data/01_paintings_metadata.csv;
   5. with --images: fetches each painting's API record for its image URL
-     and downloads the image (web-large size, ~800 px) to data/01_images/.
+     and downloads the image (web-large size, 582–625 px on the longest side) to data/01_images/.
 
 Data: The Metropolitan Museum of Art Open Access, CC0 licence
       https://metmuseum.github.io/  ·  https://github.com/metmuseum/openaccess
 
 Run:   python3 code/01_get_data.py            (metadata table, ~3 min)
-       python3 code/01_get_data.py --images   (+ images, ~1–2 GB, ~2–3 h: the API
+       python3 code/01_get_data.py --images   (+ images, ~1 GB, ~2–3 h: the API
                                                allows only ~1 record request per second)
 The image step can be stopped and restarted: it skips what is already saved.
 
-Written with Claude (Anthropic) — declare in the appendix (Requirements 5.2, 6.6).
+Written with Claude (Anthropic).
 """
 import argparse
 import json

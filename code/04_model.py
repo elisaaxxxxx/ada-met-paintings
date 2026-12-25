@@ -42,9 +42,9 @@ Scores: MAE (mean absolute error, in years), R², and century accuracy
 Saves data/04_cv_scores.csv, 04_test_score.csv, 04_test_predictions.csv,
 04_importance.csv, 04_diagnostics.csv, 04_by_century.csv.
 
-Run:   python3 code/04_model.py      (from the repository root, ~2 min)
+Run:   python3 code/04_model.py      (from the repository root, < 1 min)
 
-Written with Claude (Anthropic) — declare in the appendix (Requirements 5.2, 6.6).
+Written with Claude (Anthropic).
 """
 import numpy as np
 import pandas as pd
